@@ -46,6 +46,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest  # 46 tests: delivery report + AI pipeline (fake model, no Ollama needed)
 ```
 
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, build and all three suites on every push.
+
 ## API
 
 **`GET /api/orders`**
@@ -103,6 +105,6 @@ I used an AI coding assistant throughout this task. From my plan, it drafted mos
 
 - **Keyset pagination** (`WHERE id > :last`) and a capped or estimated total. `OFFSET` gets slow on deep pages: 141 ms at page 20,000 of 10M rows.
 - **A monthly per-supplier summary table** for the Part 1 reports, kept up to date on write.
-- **OpenAPI/Swagger docs**, a **CI pipeline** running all three test suites, and a `docker compose up` that also starts the API and UI.
+- **OpenAPI/Swagger docs**, and a `docker compose up` that also starts the API and UI.
 - **Deliver from the UI**, with the 409/400 messages shown inline.
 - **AI evaluation:** a golden set of questions, including unanswerable and injection cases, run on every prompt or model change, plus retrieval that handles Hebrew and English (multilingual embeddings + hybrid search).
