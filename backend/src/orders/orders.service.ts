@@ -1,8 +1,22 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module.js';
 import { ListOrdersQuery } from './dto/list-orders.query.js';
-import { ORDER_COLUMNS, Order, OrderRow, toOrder } from './order.js';
+import {
+  ORDER_COLUMNS,
+  Order,
+  OrderRow,
+  OrderStatus,
+  toOrder,
+} from './order.js';
+
+const MAX_INT = 2_147_483_647; // orders.id is a Postgres INTEGER
 
 export interface OrdersPage {
   data: Order[];
@@ -60,5 +74,44 @@ export class OrdersService {
         total_pages: Math.ceil(total / query.page_size),
       },
     };
+  }
+
+  async deliver(id: number, deliveredDate: string): Promise<Order> {
+    if (id < 1 || id > MAX_INT)
+      throw new NotFoundException(`Order ${id} not found`);
+
+    // One atomic statement. The WHERE re-checks the rules at write time, so two
+    // requests racing on the same order cannot both deliver it (no gap between
+    // "read it, check it's open" and "write it"). The CTE returns the updated
+    // row already joined with its supplier.
+    const updated = await this.pool.query<OrderRow>(
+      `WITH o AS (
+         UPDATE orders
+         SET status = 'delivered', delivered_date = $2
+         WHERE id = $1 AND status = 'open' AND order_date <= $2
+         RETURNING *
+       )
+       SELECT ${ORDER_COLUMNS} FROM o JOIN suppliers s ON s.id = o.supplier_id`,
+      [id, deliveredDate],
+    );
+    if (updated.rows[0]) return toOrder(updated.rows[0]);
+
+    // Nothing was updated: look up why, to return the right status code.
+    const { rows } = await this.pool.query<{
+      status: OrderStatus;
+      order_date: string;
+    }>('SELECT status, order_date FROM orders WHERE id = $1', [id]);
+    const order = rows[0];
+    if (!order) throw new NotFoundException(`Order ${id} not found`);
+    if (order.status !== 'open') {
+      const state =
+        order.status === 'delivered' ? 'already delivered' : 'cancelled';
+      throw new ConflictException(
+        `Order ${id} is ${state}; only open orders can be delivered`,
+      );
+    }
+    throw new BadRequestException(
+      `delivered_date ${deliveredDate} is before the order date ${order.order_date}`,
+    );
   }
 }
