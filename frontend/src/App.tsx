@@ -1,3 +1,5 @@
+import OrdersPage from './OrdersPage.tsx'
+
 export default function App() {
-  return <h1>Purchase orders</h1>
+  return <OrdersPage />
 }
