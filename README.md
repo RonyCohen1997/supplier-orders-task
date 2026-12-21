@@ -11,42 +11,80 @@ A small internal system for purchase orders from suppliers: SQL reports, a REST 
 | 5. Python | [`analytics/`](analytics/) ([decisions](analytics/README.md)) | Python 3.10+, standard library, pytest |
 | 6. AI assistant | [`ai/`](ai/) ([answers](ai/answers.md)) | Python, local LLM via Ollama |
 
-## Run it
+## Install and run on a new computer
 
-Needs: Docker, Node 22.12+, Python 3.10+. Ollama is only needed for the real LLM answers in Part 6.
+### 1. Install the tools (once)
+
+| Tool | Version | Check | Get it |
+|---|---|---|---|
+| Git | any | `git --version` | https://git-scm.com |
+| Docker Desktop (running) | any recent | `docker compose version` | https://docs.docker.com/get-docker |
+| Node.js | 22.12+ (CI uses 24) | `node --version` | https://nodejs.org |
+| Python | 3.10+ | `python3 --version` | https://python.org |
+| Ollama (optional) | any | `ollama --version` | https://ollama.com (only for real LLM answers in Part 6) |
+
+Windows: run the commands below in **Git Bash** or **WSL**, and replace `.venv/bin/` with `.venv/Scripts/`.
+
+### 2. Get the code and install dependencies
 
 ```sh
-# Database (Postgres on localhost:5434) + data
-docker compose up -d --wait
-./scripts/db-reset.sh                       # schema + load data/task_data.json; safe to rerun
+git clone https://github.com/RonyCohen1997/supplier-orders-task.git
+cd supplier-orders-task
 
+(cd backend  && npm ci)
+(cd frontend && npm ci)
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+```
+
+### 3. Start the database and load the data
+
+```sh
+docker compose up -d --wait   # Postgres 16 on localhost:5434 (user/password/db: orders)
+./scripts/db-reset.sh         # schema + data/task_data.json; safe to rerun
+```
+
+### 4. Run all the tests
+
+From the repo root:
+
+```sh
+(cd backend  && npm test)     # 27 e2e tests: real HTTP + real Postgres (own database: orders_test)
+(cd frontend && npm test)     # 4 tests: loading / error + retry / empty / stale response
+.venv/bin/python -m pytest    # 46 tests: delivery report + AI pipeline (fake model, no Ollama needed)
+```
+
+All three should end with every test passed. The backend tests need the database from step 3. GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, build and all three suites on every push.
+
+### 5. Run each part
+
+```sh
 # Part 1: the two queries
 docker compose exec -T db psql -U orders -d orders -f /sql/queries.sql
 
-# Part 2: API on http://localhost:3000
-cd backend && npm ci && npm run start:dev
+# Part 2: API on http://localhost:3000 (terminal 1)
+(cd backend && npm run start:dev)
 curl 'localhost:3000/api/orders?status=open&page=1&page_size=10'
 curl -X POST localhost:3000/api/orders/103/deliver -H 'content-type: application/json' \
      -d '{"delivered_date":"2026-12-01"}'
 
-# Part 3: UI on http://localhost:5173 (proxies /api to the API)
-cd frontend && npm ci && npm run dev
+# Part 3: UI on http://localhost:5173, proxies /api to the API (terminal 2, API must be running)
+(cd frontend && npm run dev)
 
-# Part 5 and Part 6
+# Part 5: delivery report
 python3 analytics/delivery_report.py
-ollama pull qwen3:4b-instruct && python3 ai/assistant.py      # add --show-prompt to see the prompt
+
+# Part 6: AI assistant (needs Ollama running)
+ollama pull qwen3:4b-instruct
+python3 ai/assistant.py                                   # the 4 task questions
+python3 ai/assistant.py "your question" --show-prompt     # any question, with the full prompt
 ```
 
-### Tests
+### Stop and clean up
 
 ```sh
-cd backend  && npm test     # 27 e2e tests: real HTTP + real Postgres (own database: orders_test)
-cd frontend && npm test     # 4 tests: loading / error + retry / empty / stale response
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest  # 46 tests: delivery report + AI pipeline (fake model, no Ollama needed)
+docker compose down       # stop the database, keep the data
+docker compose down -v    # stop and delete the data
 ```
-
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, build and all three suites on every push.
 
 ## API
 
